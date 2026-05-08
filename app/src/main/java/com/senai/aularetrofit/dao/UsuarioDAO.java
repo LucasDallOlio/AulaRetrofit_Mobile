@@ -19,5 +19,7 @@ public interface UsuarioDAO {
 
     @Query("DELETE FROM usuarios")
     void limparTabela();
+    @Query("DELETE FROM usuarios WHERE id = :id")
+    void deletarPorId(int id);
 
 }

@@ -1,10 +1,17 @@
 package com.senai.aularetrofit;
 
+import android.content.SharedPreferences;
+import android.net.Network;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -15,6 +22,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.senai.aularetrofit.adapter.UsuarioAdapter;
 import com.senai.aularetrofit.database.AppDatabase;
 import com.senai.aularetrofit.model.Usuario;
+import com.senai.aularetrofit.util.NetworkUtil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +37,9 @@ public class MainActivity extends AppCompatActivity {
     private UsuarioAdapter adapter;
     private List<Usuario> lista = new ArrayList<>();
     private AppDatabase db;
+    private SharedPreferences prefs;
+    private ProgressBar progress;
+    private int pagina = 1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,20 +52,60 @@ public class MainActivity extends AppCompatActivity {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             return insets;
         });
-        
-        Button btnCarregar = findViewById(R.id.btnCarregar);
+
         recycler = findViewById(R.id.recyclerUsuarios);
-        
-        adapter = new UsuarioAdapter(lista);
+        progress = findViewById(R.id.progress);
+
+        adapter = new UsuarioAdapter(lista, usuario -> {
+
+            new AlertDialog.Builder(this)
+                    .setTitle("Excluir")
+                    .setMessage("Deseja excluir " + usuario.getName() + "?")
+                    .setPositiveButton("Sim", (dialog, which) -> {
+                        db.usuarioDAO().deletarPorId(usuario.getId());
+                        carregarDoBanco();
+                        Toast.makeText(this, "Excluido com sucesso!",
+                                Toast.LENGTH_LONG).show();
+                    })
+                    .setNegativeButton("Não", null).show();
+
+        });
         
         recycler.setLayoutManager(new LinearLayoutManager(this));
         recycler.setAdapter(adapter);
 
         db = AppDatabase.getDatabase(this);
 
-        carregarDoBanco(); // 1 - Carrega do Banco primeiro
+        prefs = getSharedPreferences("config", MODE_PRIVATE);
 
-        btnCarregar.setOnClickListener(view -> buscarDaApi()); // 2 - Busca da API
+        carregarDoBanco(); // 1 - Carrega do Banco primeiro
+        if (NetworkUtil.temInternet(this)){
+            if (deveAtualizar()){
+                buscarDaApi();
+            } else {
+                Toast.makeText(this, "Dados recentes (cache", Toast.LENGTH_LONG).show();
+            }} else {
+                Toast.makeText(this, "Sem internet - usnado dados locais",
+                    Toast.LENGTH_SHORT).show();
+        }
+
+        recycler.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                super.onScrolled(recyclerView, dx, dy);
+
+                LinearLayoutManager layoutManager = (LinearLayoutManager)
+                        recyclerView.getLayoutManager();
+
+                int total = layoutManager.getItemCount();
+                int ultimo = layoutManager.findLastVisibleItemPosition();
+
+                if (ultimo == total - 1){
+                    carregarMais();
+                }
+
+            }
+        });
 
     }
 
@@ -70,6 +121,8 @@ public class MainActivity extends AppCompatActivity {
 
     private void buscarDaApi() {
 
+        progress.setVisibility(View.VISIBLE);
+
         ApiService api = RetrofitClient.getInstance().create(ApiService.class);
 
         Call<List<Usuario>> call = api.listarUsuario();
@@ -77,6 +130,8 @@ public class MainActivity extends AppCompatActivity {
         call.enqueue(new Callback<List<Usuario>>() {
             @Override
             public void onResponse(Call<List<Usuario>> call, Response<List<Usuario>> response) {
+
+                progress.setVisibility(View.GONE);
                 if (response.isSuccessful()){
 
                     List<Usuario> usuarios = response.body();
@@ -86,21 +141,45 @@ public class MainActivity extends AppCompatActivity {
                     db.usuarioDAO().limparTabela();
                     db.usuarioDAO().inserirTodos(usuarios);
 
+                    salvarMomentoAtualizacao();
+
                     // 4 - atualiza a tela com os dados do banco
                     carregarDoBanco();
-
 
                 }
             }
 
             @Override
             public void onFailure(Call<List<Usuario>> call, Throwable t) {
+                progress.setVisibility(View.GONE);
+
                 Toast.makeText(MainActivity.this, "Erro ao carregar",
                         Toast.LENGTH_LONG ).show();
 
             }
         });
+    }
 
+    private boolean deveAtualizar(){
+        long ultimoUpdate = prefs.getLong("ultimo_update", 0);
+
+        long agora = System.currentTimeMillis();
+
+        long intervalo = 60000;
+
+        return (agora - ultimoUpdate) > intervalo;
+    }
+
+    private void salvarMomentoAtualizacao(){
+        prefs.edit().putLong("ultimo_update", System.currentTimeMillis()).apply();
+    }
+
+    private void carregarMais(){
+        pagina++;
+
+        Toast.makeText(this, "Carregando página" + pagina, Toast.LENGTH_LONG).show();
+
+        buscarDaApi();
 
     }
 }

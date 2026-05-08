@@ -15,10 +15,19 @@ import java.util.List;
 
 public class UsuarioAdapter extends RecyclerView.Adapter<UsuarioAdapter.ViewHolder>{
 
-    private List<Usuario> lista;
+    public interface OnItemLongClick {
 
-    public UsuarioAdapter(List<Usuario> lista) {
+        void onLongClick(Usuario usuario);
+
+
+    }
+
+    private List<Usuario> lista;
+    private OnItemLongClick listener;
+
+    public UsuarioAdapter(List<Usuario> lista, OnItemLongClick listener) {
         this.lista = lista;
+        this.listener = listener;
     }
 
     @NonNull
@@ -37,7 +46,9 @@ public class UsuarioAdapter extends RecyclerView.Adapter<UsuarioAdapter.ViewHold
 
         holder.txt1.setText(usuario.getName());
         holder.txt2.setText(usuario.getEmail());
-
+        holder.itemView.setOnClickListener( view -> {
+            listener.onLongClick(usuario);
+        });
     }
 
     @Override
